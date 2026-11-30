@@ -155,9 +155,9 @@ TTYがあり、AIエージェントの実行環境（`CLAUDECODE`・`CURSOR_AGEN
 
 ### 確認が必要な操作
 
-商品の作成、価格の変更、`access_url`（購入後に表示するページ）の変更は、`--yes` が無ければ実行しません。`access_url` の変更は既存の購入者全員にすぐ反映されるためです。TTYでは変更前後を示して確認を求め、TTYが無ければ `confirmation_required` で止まります（確認する内容は `error.details`）。AIは利用者に確認してから `--yes` を付けて実行します。
+商品の作成、価格の変更、`access_url`（購入後に表示するページ）・`success_url`（購入完了後の戻り先）の変更、商品のアーカイブ（`products archive`）は、`--yes` が無ければ実行しません。`access_url` の変更は既存の購入者全員にすぐ反映されるためです。TTYでは変更前後を示して確認を求め、TTYが無ければ `confirmation_required` で止まります（確認する内容は `error.details`）。AIは利用者に確認してから `--yes` を付けて実行します。
 
-`products create` は、作成の前に商品一覧を見て、名前・価格・`access_url` が同じ有効な商品があれば、作らずにそれを返します（`data.reused: true`、`data.reason: "same_product_exists"`。確認は不要です）。そのとき購入リンクは取得だけで、未発行なら発行せず `data.next_step` に `link` を返します。同じ内容でも別の商品を作るには `--allow-duplicate` を付けます。
+`products create` は、作成の前に商品一覧を見て、名前・価格・`access_url`・`success_url` が同じ有効な商品があれば（`--success-url` を省くと、戻り先が未設定の商品だけが同じ商品になります）、作らずにそれを返します（`data.reused: true`、`data.reason: "same_product_exists"`。確認は不要です）。そのとき購入リンクは取得だけで、未発行なら発行せず `data.next_step` に `link` を返します。同じ内容でも別の商品を作るには `--allow-duplicate` を付けます。
 
 さらに、入力ごとに冪等キーを保存してから送信します。タイムアウトなどで結果が分からないときは、同じコマンドをそのまま再実行すれば、商品が二重に作られません。冪等キーは成功後も24時間残し、その間に同じ入力で再実行すると、作成済みの商品を返します（`data.reused: true`、`data.reason: "idempotent_retry"`。`--allow-duplicate` のときは作成済みのキーを使い回しません）。24時間を過ぎたキーはCLIの起動時に消します。価格は50円から9,999,999円までの整数です。
 

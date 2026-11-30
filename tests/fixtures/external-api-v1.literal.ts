@@ -2,6 +2,7 @@
 export const fixture = {
   account: {
     creator_id: "cre_example",
+    email: "seller@example.com",
     api_key_id: "key_example",
     scopes: [
       "products:read",
@@ -41,10 +42,14 @@ export const fixture = {
     name: "配色ハンドブック",
     price_jpy: 3000,
     currency: "jpy",
+    recurring_interval: null,
+    trial_interval: null,
+    trial_interval_count: null,
     access_url: "https://creator.example/members",
     access_type: "page",
     metadata: {},
     description: "## 内容\n\n- 全40ページのPDF\n- 配色の実例120点",
+    success_url: "https://creator.example/thanks",
     images: [
       {
         id: "fil_0123456789abcdef0123456789abcdef",
@@ -61,25 +66,21 @@ export const fixture = {
     name: "AIチャット Pro プラン",
     price_jpy: 980,
     access_type: "feature",
-    metadata: {
-      daily_messages: 100,
-      plan: "pro",
-      beta: true,
-    },
+    metadata: { daily_messages: 100, plan: "pro", beta: true },
   },
   feature_product: {
     id: "prd_fedcba9876543210fedcba9876543210",
     name: "AIチャット Pro プラン",
     price_jpy: 980,
     currency: "jpy",
+    recurring_interval: null,
+    trial_interval: null,
+    trial_interval_count: null,
     access_url: null,
     access_type: "feature",
-    metadata: {
-      daily_messages: 100,
-      plan: "pro",
-      beta: true,
-    },
+    metadata: { daily_messages: 100, plan: "pro", beta: true },
     description: null,
+    success_url: null,
     images: [],
     status: "active",
     created_at: "2026-09-16T00:00:00.000Z",
@@ -95,11 +96,7 @@ export const fixture = {
         product_id: "prd_fedcba9876543210fedcba9876543210",
         benefit_id: "ben_0123456789abcdef0123456789abcdef",
         granted_at: "2026-10-23T03:00:00.000Z",
-        metadata: {
-          daily_messages: 100,
-          plan: "pro",
-          beta: true,
-        },
+        metadata: { daily_messages: 100, plan: "pro", beta: true },
       },
     ],
   },
@@ -286,13 +283,8 @@ export const fixture = {
     access_type: "feature",
     metadata: { daily_messages: 100, plan: "pro" },
   },
-  test_purchase_pending: {
-    status: "pending",
-  },
-  test_purchase_refund: {
-    status: "refunded",
-    refund_count: 1,
-  },
+  test_purchase_pending: { status: "pending" },
+  test_purchase_refund: { status: "refunded", refund_count: 1 },
   test_purchase_not_ready: {
     error: {
       code: "creator_not_ready",

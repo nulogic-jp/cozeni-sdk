@@ -36,9 +36,16 @@ const product = {
   ...fixture.product,
   images: fixture.product.images.map((image) => ({ ...image })),
 } satisfies Product;
-const input = fixture.create_product satisfies CreateProduct;
+const input = {
+  ...fixture.create_product,
+  success_url: "https://creator.example/thanks",
+} satisfies CreateProduct;
+// 新しい項目（success_url・status）を含む更新。契約は additionalProperties: false なので、
+// SDKの型が契約と食い違えばここで落ちる。
 const update = {
   price_jpy: fixture.create_product.price_jpy,
+  success_url: "https://creator.example/thanks",
+  status: "archived",
 } satisfies UpdateProduct;
 // 画像アップロードの入力。形式は中身で判定されるため、PNGシグネチャの数バイトで足りる。
 const image = new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], {

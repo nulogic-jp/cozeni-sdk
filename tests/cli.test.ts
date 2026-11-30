@@ -1741,7 +1741,10 @@ describe("whoami のメールアドレス", () => {
 
 describe("購入完了後の戻り先（success_url）とアーカイブ", () => {
   const server =
-    (current: Record<string, unknown> = product): Handler =>
+    (
+      current: Record<string, unknown> = product,
+      items: Record<string, unknown>[] = [],
+    ): Handler =>
     (call) => {
       const key = `${call.method} ${call.path.replace(`${API}/external/v1`, "")}`;
       if (key === "GET /account") return json(account);
@@ -1753,7 +1756,7 @@ describe("購入完了後の戻り先（success_url）とアーカイブ", () =>
       if (key === "PUT /products/prd_1/checkout-link") return json(link);
       if (key === "GET /products/prd_1/checkout-link") return json(link);
       if (key.startsWith("GET /products"))
-        return json({ items: [], next_cursor: null });
+        return json({ items, next_cursor: null });
       return json({}, 404);
     };
   const patches = (t: ReturnType<typeof cli>) =>
@@ -1824,6 +1827,47 @@ describe("購入完了後の戻り先（success_url）とアーカイブ", () =>
       expect(t.calls).toHaveLength(0);
     },
   );
+  it("--success-url を省略した作成は、戻り先が設定済みの同内容の商品に吸収されない", async () => {
+    await saveLogin();
+    const withReturn = {
+      ...product,
+      success_url: "https://site.example/thanks",
+    };
+    const t = cli(server(product, [withReturn]));
+    expect((await t.run(...createArgs, "--yes", "--json")).code).toBe(0);
+    expect(t.parsed().data.reused).toBe(false);
+    expect(t.calls.some((call) => call.method === "POST")).toBe(true);
+  });
+  it("戻り先が未設定の同内容の商品は再利用し、--success-url が一致する商品も再利用する", async () => {
+    await saveLogin();
+    const none = cli(server(product, [product]));
+    expect((await none.run(...createArgs, "--json")).code).toBe(0);
+    expect(none.parsed().data).toMatchObject({
+      reused: true,
+      reason: "same_product_exists",
+    });
+    const withReturn = {
+      ...product,
+      success_url: "https://site.example/thanks",
+    };
+    const same = cli(server(product, [withReturn]));
+    await same.run(
+      ...createArgs,
+      "--success-url",
+      "https://site.example/thanks",
+      "--json",
+    );
+    expect(same.parsed().data.reused).toBe(true);
+    const other = cli(server(product, [withReturn]));
+    await other.run(
+      ...createArgs,
+      "--success-url",
+      "https://site.example/other",
+      "--yes",
+      "--json",
+    );
+    expect(other.parsed().data.reused).toBe(false);
+  });
   it("products update --success-url は確認を求め、--yes で success_url だけ送る", async () => {
     await saveLogin();
     const t = cli(server());

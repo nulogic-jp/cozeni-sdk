@@ -606,8 +606,8 @@ export async function createProduct(
         item.status === "active" &&
         item.name === product.name &&
         item.price_jpy === product.price_jpy &&
-        (successUrl === undefined ||
-          (item.success_url ?? null) === successUrl) &&
+        // 省略したときは、戻り先が未設定の商品だけを同じ商品とみなす。
+        (item.success_url ?? null) === (successUrl ?? null) &&
         (accessUrl === undefined
           ? item.access_type === "feature" &&
             sameMetadata(item.metadata ?? {}, metadata)

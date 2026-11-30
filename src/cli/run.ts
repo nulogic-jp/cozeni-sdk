@@ -124,7 +124,7 @@ const help = `Cozeni CLI ${version}
   login                     ログインを始める（承認用のURLとコードを表示）
   login --complete          承認を確かめてログインを終える
   logout                    ログインを終え、保存したキーを失効させる
-  whoami                    接続先・クリエイター・ログインの期限を表示
+  whoami                    接続先・クリエイター・メールアドレス・ログインの期限を表示
   status                    販売できる状態か、次にやること、商品一覧を表示
   products list             商品一覧
   products get <商品ID>     商品1件と購入リンクの状態を表示（リンクは発行しない）
