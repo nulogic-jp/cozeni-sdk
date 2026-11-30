@@ -95,12 +95,14 @@ npx cozeni <コマンド> [--json] [--profile <名前>] [--yes]
 | `login` | ログインを始める。承認用のURLとコードを表示する（ログイン済みなら何もしない） |
 | `login --complete` | 承認を確かめ、キーを保存する |
 | `logout` | サーバー側でキーを失効させ、手元の認証情報を消す |
-| `whoami` | 接続先の環境・クリエイター・キーの期限を表示 |
+| `whoami` | 接続先の環境・クリエイター・Cozeni に登録したメールアドレス（`email`）・キーの期限を表示 |
 | `status` | 販売できる状態か（`sales`）、次にやること（`next_actions`）、商品一覧、キーの期限 |
 | `products list` | 商品一覧 |
 | `products get <商品ID>` | 商品1件と購入リンクの状態（取得だけで、リンクを発行しない） |
-| `products create --name <名前> --price <円> --access-url <URL>` | 商品を作成し、標準の購入リンクを返す。同じ内容の有効な商品があれば作らずにそれを返す（`--allow-duplicate` で作る） |
-| `products update <商品ID> [--name] [--price] [--access-url]` | 商品を変更する |
+| `products create --name <名前> --price <円> --access-url <URL> [--success-url <URL>]` | 商品を作成し、標準の購入リンクを返す。同じ内容の有効な商品があれば作らずにそれを返す（`--allow-duplicate` で作る） |
+| `products update <商品ID> [--name] [--price] [--access-url] [--success-url <URL> \| --clear-success-url]` | 商品を変更する。`--success-url`（http・https）は購入完了後に購入者を戻すURLで、設定すると Cozeni の完了画面は出ない。`--clear-success-url` で解除する |
+| `products archive <商品ID>` | 商品をアーカイブする（購入できなくなる。確認が必要）。すでにアーカイブ済みなら何もしない |
+| `products restore <商品ID>` | アーカイブした商品を復元する。購入リンクは作り直さなくても戻る |
 | `link <商品ID>` | 標準の購入リンクを取得する（無ければ発行） |
 | `test-purchase --product <商品ID> --site-origin <URL>` | サンドボックス専用。テスト購入して限定ページに入れることを確かめ、返金する（上の「テスト購入」） |
 | `switch` | 本番にログイン済みで期待するクリエイターと一致していれば、既定のプロファイルを `production` にする（上の「本番へ切り替える」） |
@@ -191,10 +193,16 @@ const product = await client.products.create(
     price_jpy: 1000,
     access_url: 'https://example.com/members',
     description: '## 内容\n\n- 全40ページのPDF', // 任意。Markdown
+    success_url: 'https://example.com/thanks', // 任意。購入完了後に購入者を戻すURL（http・https）
   },
   {idempotencyKey: '保存済みの冪等キー'},
 );
 const link = await client.checkoutLinks.get(product.id);
+
+// 戻り先の解除（null）とアーカイブ・復元（status）は update で行う。
+await client.products.update(product.id, {success_url: null});
+await client.products.update(product.id, {status: 'archived'}); // 'active' で復元
+const account = await client.account.get(); // account.email は Cozeni に登録したメールアドレス
 
 // 商品画像（Blob / File）。応答は更新後の商品（images に入る）
 const image = new Blob([await readFile('./cover.png')], {type: 'image/png'});

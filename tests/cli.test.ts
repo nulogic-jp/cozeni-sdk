@@ -1721,3 +1721,248 @@ describe("loginの冪等化とクリエイターの照合", () => {
     expect(t.parsed().data.expected_creator_id).toBe("cre_1");
   });
 });
+
+describe("whoami のメールアドレス", () => {
+  it("email を --json と通常出力の両方に出す", async () => {
+    await saveLogin();
+    const t = cli(() => json({ ...account, email: "owner@example.com" }));
+    expect((await t.run("whoami", "--json")).code).toBe(0);
+    expect(t.parsed().data.email).toBe("owner@example.com");
+    const { out } = await t.run("whoami");
+    expect(out).toContain("owner@example.com");
+  });
+  it("email を返さない古いAPIでは null にして落とさない", async () => {
+    await saveLogin();
+    const t = cli(() => json(account));
+    expect((await t.run("whoami", "--json")).code).toBe(0);
+    expect(t.parsed().data.email).toBeNull();
+  });
+});
+
+describe("購入完了後の戻り先（success_url）とアーカイブ", () => {
+  const server =
+    (current: Record<string, unknown> = product): Handler =>
+    (call) => {
+      const key = `${call.method} ${call.path.replace(`${API}/external/v1`, "")}`;
+      if (key === "GET /account") return json(account);
+      if (key === "POST /products")
+        return json({ ...current, ...(call.body as object) }, 201);
+      if (key === "GET /products/prd_1") return json(current);
+      if (key === "PATCH /products/prd_1")
+        return json({ ...current, ...(call.body as object) });
+      if (key === "PUT /products/prd_1/checkout-link") return json(link);
+      if (key === "GET /products/prd_1/checkout-link") return json(link);
+      if (key.startsWith("GET /products"))
+        return json({ items: [], next_cursor: null });
+      return json({}, 404);
+    };
+  const patches = (t: ReturnType<typeof cli>) =>
+    t.calls.filter((call) => call.method === "PATCH");
+  const createArgs = [
+    "products",
+    "create",
+    "--name",
+    "ハンドブック",
+    "--price",
+    "1000",
+    "--access-url",
+    "https://site.example/members",
+  ];
+
+  it("products create --success-url は success_url を送る", async () => {
+    await saveLogin();
+    const t = cli(server());
+    expect(
+      (
+        await t.run(
+          ...createArgs,
+          "--success-url",
+          "https://site.example/thanks",
+          "--yes",
+          "--json",
+        )
+      ).code,
+    ).toBe(0);
+    expect(t.calls.find((call) => call.method === "POST")?.body).toEqual({
+      name: "ハンドブック",
+      price_jpy: 1000,
+      access_url: "https://site.example/members",
+      success_url: "https://site.example/thanks",
+    });
+  });
+  it("機能フラグの商品にも --success-url を付けられる", async () => {
+    await saveLogin();
+    const t = cli(server());
+    await t.run(
+      "products",
+      "create",
+      "--name",
+      "Pro",
+      "--price",
+      "1000",
+      "--feature",
+      "--success-url",
+      "https://app.example/thanks",
+      "--yes",
+      "--json",
+    );
+    expect(t.calls.find((call) => call.method === "POST")?.body).toMatchObject({
+      access_type: "feature",
+      success_url: "https://app.example/thanks",
+    });
+  });
+  it.each(["ftp://x.example/a", "not a url", "javascript:alert(1)"])(
+    "--success-url %s は通信せず invalid_input にする",
+    async (value) => {
+      await saveLogin();
+      const t = cli(server());
+      expect(
+        (await t.run(...createArgs, "--success-url", value, "--yes", "--json"))
+          .code,
+      ).toBe(2);
+      expect(t.parsed().error.code).toBe("invalid_input");
+      expect(t.calls).toHaveLength(0);
+    },
+  );
+  it("products update --success-url は確認を求め、--yes で success_url だけ送る", async () => {
+    await saveLogin();
+    const t = cli(server());
+    expect(
+      (
+        await t.run(
+          "products",
+          "update",
+          "prd_1",
+          "--success-url",
+          "https://site.example/thanks",
+          "--json",
+        )
+      ).code,
+    ).toBe(2);
+    expect(t.parsed().error.code).toBe("confirmation_required");
+    expect(patches(t)).toHaveLength(0);
+    await t.run(
+      "products",
+      "update",
+      "prd_1",
+      "--success-url",
+      "https://site.example/thanks",
+      "--yes",
+      "--json",
+    );
+    expect(patches(t)[0]?.body).toEqual({
+      success_url: "https://site.example/thanks",
+    });
+    expect(t.parsed().data.product.success_url).toBe(
+      "https://site.example/thanks",
+    );
+  });
+  it("--clear-success-url は null を送って解除する", async () => {
+    await saveLogin();
+    const t = cli(
+      server({ ...product, success_url: "https://site.example/thanks" }),
+    );
+    expect(
+      (
+        await t.run(
+          "products",
+          "update",
+          "prd_1",
+          "--clear-success-url",
+          "--yes",
+          "--json",
+        )
+      ).code,
+    ).toBe(0);
+    expect(patches(t)[0]?.body).toEqual({ success_url: null });
+  });
+  it("--success-url と --clear-success-url の併用、create での --clear-success-url は invalid_input", async () => {
+    await saveLogin();
+    const t = cli(server());
+    expect(
+      (
+        await t.run(
+          "products",
+          "update",
+          "prd_1",
+          "--success-url",
+          "https://site.example/thanks",
+          "--clear-success-url",
+          "--yes",
+          "--json",
+        )
+      ).code,
+    ).toBe(2);
+    expect(
+      (await t.run(...createArgs, "--clear-success-url", "--yes", "--json"))
+        .code,
+    ).toBe(2);
+    expect(t.calls).toHaveLength(0);
+  });
+  it("products get の人間向け出力に戻り先を出す", async () => {
+    await saveLogin();
+    const t = cli(
+      server({ ...product, success_url: "https://site.example/thanks" }),
+    );
+    const { out, err } = await t.run("products", "get", "prd_1");
+    expect(err).toBe("");
+    expect(out).toContain("購入完了後の戻り先: https://site.example/thanks");
+  });
+
+  it("products archive は確認を求め、--yes で status archived を送る", async () => {
+    await saveLogin();
+    const t = cli(server());
+    expect((await t.run("products", "archive", "prd_1", "--json")).code).toBe(
+      2,
+    );
+    expect(t.parsed().error.code).toBe("confirmation_required");
+    expect(patches(t)).toHaveLength(0);
+    expect(
+      (await t.run("products", "archive", "prd_1", "--yes", "--json")).code,
+    ).toBe(0);
+    expect(patches(t)[0]?.body).toEqual({ status: "archived" });
+    expect(t.parsed().data).toMatchObject({
+      changed: true,
+      product: { status: "archived" },
+    });
+  });
+  it("すでにアーカイブ済みなら何も送らず changed:false", async () => {
+    await saveLogin();
+    const t = cli(server({ ...product, status: "archived" }));
+    expect(
+      (await t.run("products", "archive", "prd_1", "--yes", "--json")).code,
+    ).toBe(0);
+    expect(patches(t)).toHaveLength(0);
+    expect(t.parsed().data.changed).toBe(false);
+  });
+  it("products restore は確認なしで status active を送る", async () => {
+    await saveLogin();
+    const t = cli(server({ ...product, status: "archived" }));
+    expect((await t.run("products", "restore", "prd_1", "--json")).code).toBe(
+      0,
+    );
+    expect(patches(t)[0]?.body).toEqual({ status: "active" });
+    expect(t.parsed().data).toMatchObject({
+      changed: true,
+      product: { status: "active" },
+    });
+  });
+  it("active の商品の restore は何も送らず changed:false", async () => {
+    await saveLogin();
+    const t = cli(server());
+    expect((await t.run("products", "restore", "prd_1", "--json")).code).toBe(
+      0,
+    );
+    expect(patches(t)).toHaveLength(0);
+    expect(t.parsed().data.changed).toBe(false);
+  });
+  it("商品IDが無い archive・restore は invalid_input", async () => {
+    await saveLogin();
+    const t = cli(server());
+    expect((await t.run("products", "archive", "--yes", "--json")).code).toBe(
+      2,
+    );
+    expect((await t.run("products", "restore", "--json")).code).toBe(2);
+    expect(t.calls).toHaveLength(0);
+  });
+});

@@ -18,6 +18,7 @@ import {
   listProducts,
   type Output,
   removeExpiredIdempotencyKeys,
+  setProductStatus,
   status,
   updateProduct,
   whoami,
@@ -89,11 +90,23 @@ const commands: Record<string, string[]> = {
     "name",
     "price",
     "access-url",
+    "success-url",
+    "clear-success-url",
     "allow-duplicate",
     "feature",
     "metadata",
   ],
-  "products update": [...common, "yes", "name", "price", "access-url"],
+  "products update": [
+    ...common,
+    "yes",
+    "name",
+    "price",
+    "access-url",
+    "success-url",
+    "clear-success-url",
+  ],
+  "products archive": [...common, "yes"],
+  "products restore": common,
   link: common,
   "test-purchase": [...common, "product", "site-origin", "refund"],
   switch: ["json", "help"],
@@ -115,15 +128,20 @@ const help = `Cozeni CLI ${version}
   status                    販売できる状態か、次にやること、商品一覧を表示
   products list             商品一覧
   products get <商品ID>     商品1件と購入リンクの状態を表示（リンクは発行しない）
-  products create --name <名前> --price <円> --access-url <URL>
-  products create --name <名前> --price <円> --feature [--metadata key=value …]
+  products create --name <名前> --price <円> --access-url <URL> [--success-url <URL>]
+  products create --name <名前> --price <円> --feature [--metadata key=value …] [--success-url <URL>]
                             商品を作成し、購入リンクを返す（確認が必要）。
                             --feature は機能フラグの商品（--metadata は設定値で、
                             true/false・数値・文字列。種類は作成後に変えられない）。
                             同じ内容の商品があれば作らずにそれを返す
                             （それでも作るなら --allow-duplicate）
+                            --success-url は購入完了後に購入者を戻すURL（http・https）
   products update <商品ID> [--name] [--price] [--access-url]
-                            商品を変更（価格・URLの変更は確認が必要）
+                  [--success-url <URL> | --clear-success-url]
+                            商品を変更（価格・URLの変更は確認が必要）。
+                            --clear-success-url で購入完了後の戻り先を解除する
+  products archive <商品ID> 商品をアーカイブ（購入できなくなる。確認が必要）
+  products restore <商品ID> アーカイブした商品を復元する
   link <商品ID>             購入リンクを取得（無ければ発行）
   test-purchase --product <商品ID> --site-origin <開発サーバーのURL>
                             サンドボックスでテスト購入し、限定ページに入れる
@@ -186,6 +204,8 @@ type Flags = {
   name?: string;
   price?: string;
   "access-url"?: string;
+  "success-url"?: string;
+  "clear-success-url"?: boolean;
   feature?: boolean;
   metadata?: string[];
   product?: string;
@@ -213,6 +233,8 @@ function parse(argv: string[]): { flags: Flags; positionals: string[] } {
         name: { type: "string" },
         price: { type: "string" },
         "access-url": { type: "string" },
+        "success-url": { type: "string" },
+        "clear-success-url": { type: "boolean" },
         feature: { type: "boolean" },
         metadata: { type: "string", multiple: true },
         product: { type: "string" },
@@ -270,7 +292,11 @@ export async function run(context: CliContext): Promise<number> {
         { hint: `${CLI} --help で使い方を確認してください。` },
       );
     const needsId =
-      name === "products get" || name === "products update" || name === "link";
+      name === "products get" ||
+      name === "products update" ||
+      name === "products archive" ||
+      name === "products restore" ||
+      name === "link";
     if (needsId ? args.length !== 1 : args.length !== 0)
       throw new CliError(
         "invalid_input",
@@ -463,7 +489,21 @@ export async function run(context: CliContext): Promise<number> {
                 ? await createProduct(current, commandContext, store, flags)
                 : name === "products update"
                   ? await updateProduct(current, commandContext, id, flags)
-                  : await link(current, commandContext, id);
+                  : name === "products archive"
+                    ? await setProductStatus(
+                        current,
+                        commandContext,
+                        id,
+                        "archived",
+                      )
+                    : name === "products restore"
+                      ? await setProductStatus(
+                          current,
+                          commandContext,
+                          id,
+                          "active",
+                        )
+                      : await link(current, commandContext, id);
     write(context, json, output);
     return 0;
   } catch (error) {
