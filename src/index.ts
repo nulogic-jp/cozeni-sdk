@@ -63,6 +63,8 @@ export interface Account {
   scopes: Scope[];
   environment: string;
   api_version: "v1";
+  // 本人のメールアドレス。旧バージョンのAPIは返さないため任意項目にする。
+  email?: string;
   // 旧バージョンのAPIはsalesを返さないため任意項目にする。
   sales?: AccountSales;
 }
@@ -82,6 +84,8 @@ export type CreateProduct =
       // Markdown。前後の空白を除いて4000コードポイントまで。null・空白だけなら説明なし。
       // 長さはSDKでは検証せず、サーバーの判定（invalid_input）に任せる。
       description?: string | null;
+      // 購入完了後に購入者を戻すURL（http・https のみ）。作成では null は送れない。
+      success_url?: string;
     }
   | {
       name: string;
@@ -90,6 +94,7 @@ export type CreateProduct =
       metadata?: FeatureFlagMetadata;
       access_url?: never;
       description?: string | null;
+      success_url?: string;
     };
 // Partial<CreateProduct> はunionのPartialになりAPIが受け付ける形と違うので明示する。
 // access_type は作成後に変えられないので送れない。
@@ -99,6 +104,10 @@ export interface UpdateProduct {
   access_url?: string;
   metadata?: FeatureFlagMetadata;
   description?: string | null;
+  // 購入完了後の戻り先。null で解除する。
+  success_url?: string | null;
+  // archived でアーカイブ（購入できなくなる）、active で復元。既にその状態なら変更なし。
+  status?: "active" | "archived";
 }
 export interface ProductImage {
   id: string;
@@ -117,6 +126,8 @@ export interface Product {
   access_url: string | null;
   metadata: FeatureFlagMetadata;
   description: string | null;
+  // 未設定は null。旧バージョンのAPIは返さない。
+  success_url?: string | null;
   images: ProductImage[];
   status: "active" | "archived";
   created_at: string;

@@ -233,6 +233,31 @@ describe("商品画像（putImage / deleteImage）", () => {
     );
     expect(init.body).toBe(JSON.stringify({ description: null }));
   });
+  it("success_urlとstatusをそのまま送り、解除はnullで送る", async () => {
+    const fetch = vi.fn().mockImplementation(async () => ok({ id: "p" }));
+    const c = client(fetch);
+    await c.products.update("p", { success_url: null, status: "archived" });
+    await c.products.update("p", {
+      success_url: "https://app.example/thanks",
+      status: "active",
+    });
+    await c.products.create(
+      {
+        name: "n",
+        price_jpy: 100,
+        access_url: "https://app.example/a",
+        success_url: "https://app.example/thanks",
+      },
+      { idempotencyKey: "key-1" },
+    );
+    const bodies = fetch.mock.calls.map(([, init]) => JSON.parse(init.body));
+    expect(bodies[0]).toEqual({ success_url: null, status: "archived" });
+    expect(bodies[1]).toEqual({
+      success_url: "https://app.example/thanks",
+      status: "active",
+    });
+    expect(bodies[2].success_url).toBe("https://app.example/thanks");
+  });
   it("image_too_largeとunsupported_image_typeをinvalid_responseへ潰さない", async () => {
     for (const [status, code] of [
       [413, "image_too_large"],

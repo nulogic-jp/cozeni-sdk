@@ -66,6 +66,7 @@ export async function whoami(
       api_origin: session.apiOrigin,
       environment: account.environment,
       creator_id: account.creator_id,
+      email: account.email ?? null,
       key_id: account.api_key_id,
       key_source: session.source,
       scopes: account.scopes,
@@ -75,6 +76,7 @@ export async function whoami(
     human: [
       `接続先: ${session.apiOrigin}（${account.environment}）`,
       `クリエイター: ${account.creator_id}`,
+      ...(account.email ? [`メールアドレス: ${account.email}`] : []),
       `キー: ${account.api_key_id}（${session.source === "env" ? "環境変数 COZENI_API_KEY" : "ログインで保存したキー"}）`,
       ...(expiresAt ? [`ログインの有効期限: ${expiresAt}`] : []),
     ],
@@ -129,6 +131,8 @@ function productKind(product: Product): string {
 function productLine(product: Product): string {
   return `- ${product.id} ${product.name} ${yen(product.price_jpy)} ${productKind(product)}${product.status === "active" ? "" : `（${product.status}）`}`;
 }
+const successUrlLine = (product: Product): string[] =>
+  product.success_url ? [`購入完了後の戻り先: ${product.success_url}`] : [];
 
 const blockerMessages: Record<SalesBlocker["code"], string> = {
   review_not_submitted: "販売者の情報を申請してください。",
@@ -414,6 +418,7 @@ export async function getProduct(
     },
     human: [
       productLine(product),
+      ...successUrlLine(product),
       result === null
         ? `購入リンク: 未発行（${CLI} link ${product.id} で発行できます）`
         : `購入リンク: ${result.url}${result.disabled ? "（無効）" : ""}`,
@@ -441,6 +446,8 @@ export interface ProductInput {
   name?: string;
   price?: string;
   "access-url"?: string;
+  "success-url"?: string;
+  "clear-success-url"?: boolean;
   "allow-duplicate"?: boolean;
   feature?: boolean;
   metadata?: string[];
@@ -465,23 +472,27 @@ function parseName(value: string): string {
   if (!name) throw new CliError("invalid_input", "--name を指定してください。");
   return name;
 }
-function parseAccessUrl(value: string): string {
+function parseHttpUrl(value: string, message: string): string {
   let url: URL;
   try {
     url = new URL(value);
   } catch {
-    throw new CliError(
-      "invalid_input",
-      "--access-url は購入者に見せるページのURL（https://…）で指定してください。",
-    );
+    throw new CliError("invalid_input", message);
   }
   if (url.protocol !== "https:" && url.protocol !== "http:")
-    throw new CliError(
-      "invalid_input",
-      "--access-url は購入者に見せるページのURL（https://…）で指定してください。",
-    );
+    throw new CliError("invalid_input", message);
   return url.href;
 }
+const parseAccessUrl = (value: string) =>
+  parseHttpUrl(
+    value,
+    "--access-url は購入者に見せるページのURL（https://…）で指定してください。",
+  );
+const parseSuccessUrl = (value: string) =>
+  parseHttpUrl(
+    value,
+    "--success-url は購入完了後に購入者を戻すURL（https://…）で指定してください。",
+  );
 
 const METADATA_VALUE_NUMBER = /^-?(0|[1-9]\d*)(\.\d+)?$/;
 /** `--metadata key=value` を設定値にする。true/false は真偽値、数の形は数値、それ以外は文字列。 */
@@ -556,15 +567,31 @@ export async function createProduct(
       "invalid_input",
       "--metadata は --feature のときだけ指定できます。",
     );
+  if (input["clear-success-url"])
+    throw new CliError(
+      "invalid_input",
+      "--clear-success-url は products update でだけ使えます。作成では --success-url を付けないだけで未設定になります。",
+    );
   const name = parseName(input.name);
   const priceJpy = parsePrice(input.price);
+  const successUrl =
+    input["success-url"] === undefined
+      ? undefined
+      : parseSuccessUrl(input["success-url"]);
   const metadata = feature ? parseMetadata(input.metadata ?? []) : {};
   const accessUrlInput = input["access-url"];
   const accessUrl = accessUrlInput ? parseAccessUrl(accessUrlInput) : undefined;
+  const returnUrl = successUrl === undefined ? {} : { success_url: successUrl };
   const product: CreateProduct =
     accessUrl === undefined
-      ? { name, price_jpy: priceJpy, access_type: "feature", metadata }
-      : { name, price_jpy: priceJpy, access_url: accessUrl };
+      ? {
+          name,
+          price_jpy: priceJpy,
+          access_type: "feature",
+          metadata,
+          ...returnUrl,
+        }
+      : { name, price_jpy: priceJpy, access_url: accessUrl, ...returnUrl };
   // 機能フラグの案内（サンドボックスか）と冪等キーのために、接続先のアカウントを1度だけ取る。
   let account: Account | undefined;
   const getAccount = async () =>
@@ -579,6 +606,8 @@ export async function createProduct(
         item.status === "active" &&
         item.name === product.name &&
         item.price_jpy === product.price_jpy &&
+        // 省略したときは、戻り先が未設定の商品だけを同じ商品とみなす。
+        (item.success_url ?? null) === (successUrl ?? null) &&
         (accessUrl === undefined
           ? item.access_type === "feature" &&
             sameMetadata(item.metadata ?? {}, metadata)
@@ -620,10 +649,12 @@ export async function createProduct(
       };
     }
   }
+  const returnNote =
+    successUrl === undefined ? "" : ` 購入完了後の戻り先: ${successUrl}`;
   await context.confirm(
     accessUrl === undefined
-      ? `商品「${product.name}」を ${yen(product.price_jpy)} で作成します。種類: ${featureLabel(metadata)}。種類は作成後に変えられません。`
-      : `商品「${product.name}」を ${yen(product.price_jpy)} で作成します。購入後に表示するページ: ${accessUrl}`,
+      ? `商品「${product.name}」を ${yen(product.price_jpy)} で作成します。種類: ${featureLabel(metadata)}。種類は作成後に変えられません。${returnNote}`
+      : `商品「${product.name}」を ${yen(product.price_jpy)} で作成します。購入後に表示するページ: ${accessUrl}${returnNote}`,
     { action: "create", product },
   );
   const { creator_id: creatorId, environment } = await getAccount();
@@ -642,6 +673,7 @@ export async function createProduct(
               Object.entries(metadata).sort(([a], [b]) =>
                 a < b ? -1 : a > b ? 1 : 0,
               ),
+              ...(successUrl === undefined ? [] : [successUrl]),
             ]
           : [
               session.profile.name,
@@ -649,6 +681,7 @@ export async function createProduct(
               product.name,
               product.price_jpy,
               accessUrl,
+              ...(successUrl === undefined ? [] : [successUrl]),
             ],
       ),
     )
@@ -715,6 +748,7 @@ export async function createProduct(
         ? `同じ内容の商品を作成済みのため、その商品を返しました: ${created.name}（${yen(created.price_jpy)}）`
         : `商品を作成しました: ${created.name}（${yen(created.price_jpy)}）`,
       `商品ID: ${created.id}`,
+      ...successUrlLine(created),
       feature
         ? `公開の購入リンク（購入ボタンには使わず、サーバーの createCheckout を使う）: ${result.url}`
         : `購入リンク: ${result.url}`,
@@ -753,10 +787,18 @@ export async function updateProduct(
   if (input.price !== undefined) update.price_jpy = parsePrice(input.price);
   if (input["access-url"] !== undefined)
     update.access_url = parseAccessUrl(input["access-url"]);
+  if (input["success-url"] !== undefined && input["clear-success-url"])
+    throw new CliError(
+      "invalid_input",
+      "--success-url と --clear-success-url は同時に指定できません。",
+    );
+  if (input["success-url"] !== undefined)
+    update.success_url = parseSuccessUrl(input["success-url"]);
+  if (input["clear-success-url"]) update.success_url = null;
   if (Object.keys(update).length === 0)
     throw new CliError(
       "invalid_input",
-      "変更する項目（--name・--price・--access-url）を指定してください。",
+      "変更する項目（--name・--price・--access-url・--success-url・--clear-success-url）を指定してください。",
     );
   const current = await call(session, context, () =>
     session.client.products.get(productId),
@@ -781,6 +823,20 @@ export async function updateProduct(
       `購入後に表示するページを ${current.access_url} から ${update.access_url} に変更します。既存の購入者全員に、すぐに反映されます。`,
     );
   }
+  if (
+    update.success_url !== undefined &&
+    update.success_url !== (current.success_url ?? null)
+  ) {
+    changes.success_url = {
+      from: current.success_url ?? null,
+      to: update.success_url,
+    };
+    messages.push(
+      update.success_url === null
+        ? "購入完了後の戻り先を解除します。購入後は Cozeni の完了画面が表示されます。"
+        : `購入完了後の戻り先を ${current.success_url ?? "未設定"} から ${update.success_url} に変更します。購入者のブラウザは決済のあとここへ移動し、Cozeni の完了画面は出ません。`,
+    );
+  }
   if (messages.length > 0)
     await context.confirm(messages.join("\n"), {
       action: "update",
@@ -797,6 +853,47 @@ export async function updateProduct(
       ...(updated.access_url === null
         ? []
         : [`購入後に表示するページ: ${updated.access_url}`]),
+      ...successUrlLine(updated),
+    ],
+  };
+}
+
+/** 商品のアーカイブ（archived）と復元（active）。すでにその状態なら何も送らない。 */
+export async function setProductStatus(
+  session: Session,
+  context: CommandContext,
+  productId: string,
+  target: "archived" | "active",
+): Promise<Output> {
+  const current = await call(session, context, () =>
+    session.client.products.get(productId),
+  );
+  if (current.status === target)
+    return {
+      data: { product: current, changed: false },
+      human: [
+        `商品「${current.name}」はすでに${target === "archived" ? "アーカイブ済み" : "有効"}です。変更はありません。`,
+      ],
+    };
+  // アーカイブは購入できなくなるので確認を求める。復元は元に戻す操作なので確認しない。
+  if (target === "archived")
+    await context.confirm(
+      `商品「${current.name}」（${productId}）をアーカイブします。購入画面が開かなくなり、購入できなくなります。${CLI} products restore ${productId} で復元できます。`,
+      {
+        action: "archive",
+        product_id: productId,
+        changes: { status: { from: current.status, to: target } },
+      },
+    );
+  const updated = await call(session, context, () =>
+    session.client.products.update(productId, { status: target }),
+  );
+  return {
+    data: { product: updated, changed: true },
+    human: [
+      target === "archived"
+        ? `商品「${updated.name}」をアーカイブしました。復元するには ${CLI} products restore ${updated.id}`
+        : `商品「${updated.name}」を復元しました。`,
     ],
   };
 }

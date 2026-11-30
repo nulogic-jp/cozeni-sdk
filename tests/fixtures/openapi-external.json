@@ -11,6 +11,36 @@
       "description": "利用環境のAPIオリジンを使用する。"
     }
   ],
+  "tags": [
+    {
+      "name": "account",
+      "x-displayName": "アカウント"
+    },
+    {
+      "name": "products",
+      "x-displayName": "商品"
+    },
+    {
+      "name": "checkout-links",
+      "x-displayName": "購入リンク"
+    },
+    {
+      "name": "checkout",
+      "x-displayName": "購入画面"
+    },
+    {
+      "name": "customer",
+      "x-displayName": "購入者"
+    },
+    {
+      "name": "test-purchases",
+      "x-displayName": "テスト購入"
+    },
+    {
+      "name": "cli",
+      "x-displayName": "CLI"
+    }
+  ],
   "components": {
     "securitySchemes": {
       "CustomerCookie": {
@@ -262,7 +292,7 @@
             "items": {
               "$ref": "#/components/schemas/ExternalFeatureFlag"
             },
-            "description": "付与済み（剥奪されていない）の機能フラグ。特典ごとに1件。付与日時の昇順。購入者限定ページの権利は含まない。"
+            "description": "付与済み（剥奪されていない）の機能フラグ。商品ごとに1件（商品の種類の設定 benefit は1商品に1つ）。付与日時の昇順。購入者限定ページの権利は含まない。"
           }
         },
         "required": ["customer_id", "feature_flags"],
@@ -280,7 +310,7 @@
           "granted_at": {
             "type": "string",
             "format": "date-time",
-            "description": "権利が最初に付与された日時。同じ特典を複数回購入していれば最も古いもの。"
+            "description": "権利が最初に付与された日時。同じ商品を複数回購入していれば最も古いもの。"
           },
           "metadata": {
             "$ref": "#/components/schemas/ExternalFeatureFlagMetadata"
@@ -399,6 +429,10 @@
             "type": "string",
             "enum": ["v1"]
           },
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
           "sales": {
             "$ref": "#/components/schemas/ExternalSales"
           }
@@ -409,6 +443,7 @@
           "scopes",
           "environment",
           "api_version",
+          "email",
           "sales"
         ],
         "additionalProperties": false
@@ -530,6 +565,25 @@
             "type": "string",
             "enum": ["jpy"]
           },
+          "recurring_interval": {
+            "type": "string",
+            "nullable": true,
+            "enum": ["month", "year", null],
+            "description": "支払いタイプ。null（省略）は買い切り、month は月額、year は年額のサブスク。作成後は変えられない。"
+          },
+          "trial_interval": {
+            "type": "string",
+            "nullable": true,
+            "enum": ["day", "week", "month", "year", null],
+            "description": "無料トライアルの期間の単位。trial_interval_count と両方そろえる。null（両方）でトライアルなし。定期の商品だけ。"
+          },
+          "trial_interval_count": {
+            "type": "integer",
+            "nullable": true,
+            "minimum": 1,
+            "maximum": 730,
+            "description": "無料トライアルの期間の長さ。上限は単位ごと（day 730・week 104・month 24・year 2）。"
+          },
           "access_url": {
             "type": "string",
             "nullable": true
@@ -542,6 +596,10 @@
             "$ref": "#/components/schemas/ExternalFeatureFlagMetadata"
           },
           "description": {
+            "type": "string",
+            "nullable": true
+          },
+          "success_url": {
             "type": "string",
             "nullable": true
           },
@@ -569,10 +627,14 @@
           "name",
           "price_jpy",
           "currency",
+          "recurring_interval",
+          "trial_interval",
+          "trial_interval_count",
           "access_url",
           "access_type",
           "metadata",
           "description",
+          "success_url",
           "images",
           "status",
           "created_at",
@@ -640,10 +702,35 @@
             "type": "string",
             "format": "uri"
           },
+          "success_url": {
+            "type": "string",
+            "format": "uri",
+            "description": "購入完了後に購入者を戻すURL（http・https のみ）。決済が終わると購入者のブラウザがここへ移動し、Cozeni の完了画面は出ない。機能フラグの商品にも付けられる。",
+            "example": "https://app.example.com/thanks"
+          },
           "description": {
             "type": "string",
             "nullable": true,
             "description": "Markdown。前後の空白を除いたコードポイント数で4000字まで。null・空白だけなら説明なし。"
+          },
+          "recurring_interval": {
+            "type": "string",
+            "nullable": true,
+            "enum": ["month", "year", null],
+            "description": "支払いタイプ。null（省略）は買い切り、month は月額、year は年額のサブスク。作成後は変えられない。"
+          },
+          "trial_interval": {
+            "type": "string",
+            "nullable": true,
+            "enum": ["day", "week", "month", "year", null],
+            "description": "無料トライアルの期間の単位。trial_interval_count と両方そろえる。null（両方）でトライアルなし。定期の商品だけ。"
+          },
+          "trial_interval_count": {
+            "type": "integer",
+            "nullable": true,
+            "minimum": 1,
+            "maximum": 730,
+            "description": "無料トライアルの期間の長さ。上限は単位ごと（day 730・week 104・month 24・year 2）。"
           }
         },
         "required": ["name", "price_jpy", "access_url"],
@@ -670,10 +757,35 @@
           "metadata": {
             "$ref": "#/components/schemas/ExternalFeatureFlagMetadata"
           },
+          "success_url": {
+            "type": "string",
+            "format": "uri",
+            "description": "購入完了後に購入者を戻すURL（http・https のみ）。決済が終わると購入者のブラウザがここへ移動し、Cozeni の完了画面は出ない。機能フラグの商品にも付けられる。",
+            "example": "https://app.example.com/thanks"
+          },
           "description": {
             "type": "string",
             "nullable": true,
             "description": "Markdown。前後の空白を除いたコードポイント数で4000字まで。null・空白だけなら説明なし。"
+          },
+          "recurring_interval": {
+            "type": "string",
+            "nullable": true,
+            "enum": ["month", "year", null],
+            "description": "支払いタイプ。null（省略）は買い切り、month は月額、year は年額のサブスク。作成後は変えられない。"
+          },
+          "trial_interval": {
+            "type": "string",
+            "nullable": true,
+            "enum": ["day", "week", "month", "year", null],
+            "description": "無料トライアルの期間の単位。trial_interval_count と両方そろえる。null（両方）でトライアルなし。定期の商品だけ。"
+          },
+          "trial_interval_count": {
+            "type": "integer",
+            "nullable": true,
+            "minimum": 1,
+            "maximum": 730,
+            "description": "無料トライアルの期間の長さ。上限は単位ごと（day 730・week 104・month 24・year 2）。"
           }
         },
         "required": ["name", "price_jpy", "access_type"],
@@ -706,10 +818,35 @@
               }
             ]
           },
+          "success_url": {
+            "type": "string",
+            "nullable": true,
+            "format": "uri",
+            "description": "購入完了後に購入者を戻すURL（http・https のみ）。決済が終わると購入者のブラウザがここへ移動し、Cozeni の完了画面は出ない。機能フラグの商品にも付けられる。",
+            "example": "https://app.example.com/thanks"
+          },
+          "status": {
+            "type": "string",
+            "enum": ["active", "archived"],
+            "description": "archived でアーカイブ（購入画面が開かず、購入できなくなる。購入リンクは作り直さなくても復元で戻る）、active で復元。既にその状態なら変更なし。"
+          },
           "description": {
             "type": "string",
             "nullable": true,
             "description": "Markdown。前後の空白を除いたコードポイント数で4000字まで。null・空白だけなら説明なし。"
+          },
+          "trial_interval": {
+            "type": "string",
+            "nullable": true,
+            "enum": ["day", "week", "month", "year", null],
+            "description": "無料トライアルの期間の単位。trial_interval_count と両方そろえる。null（両方）でトライアルなし。定期の商品だけ。"
+          },
+          "trial_interval_count": {
+            "type": "integer",
+            "nullable": true,
+            "minimum": 1,
+            "maximum": 730,
+            "description": "無料トライアルの期間の長さ。上限は単位ごと（day 730・week 104・month 24・year 2）。"
           }
         },
         "additionalProperties": false
@@ -838,7 +975,7 @@
     "/customer/handoff/exchange": {
       "post": {
         "operationId": "externalExchangeHandoff",
-        "tags": ["購入者"],
+        "tags": ["customer"],
         "security": [],
         "summary": "60秒・単回コードを購入者JWTへ交換する",
         "requestBody": {
@@ -888,7 +1025,7 @@
     "/customer/entitlements/check": {
       "post": {
         "operationId": "externalCheckEntitlements",
-        "tags": ["購入者"],
+        "tags": ["customer"],
         "security": [
           {
             "CustomerCookie": []
@@ -953,7 +1090,7 @@
     "/customer/portal-link": {
       "post": {
         "operationId": "externalCreatePortalLink",
-        "tags": ["購入者"],
+        "tags": ["customer"],
         "security": [
           {
             "CustomerCookie": []
@@ -997,7 +1134,7 @@
     "/cli/device-codes": {
       "post": {
         "operationId": "externalCreateCliDeviceCode",
-        "tags": ["CLI"],
+        "tags": ["cli"],
         "security": [],
         "summary": "CLIのログインを始め、承認用のコードを発行する",
         "requestBody": {
@@ -1065,7 +1202,7 @@
     "/cli/tokens": {
       "post": {
         "operationId": "externalCreateCliToken",
-        "tags": ["CLI"],
+        "tags": ["cli"],
         "security": [],
         "summary": "承認を確かめ、承認済みならCLI用のAPIキーを発行する",
         "description": "RFC 8628 §3.5 のエラー名を error.code に返す。キーは成功した1回の応答にだけ載り、再取得できない。",
@@ -1134,7 +1271,7 @@
     "/cli/logout": {
       "post": {
         "operationId": "externalCliLogout",
-        "tags": ["CLI"],
+        "tags": ["cli"],
         "security": [
           {
             "CreatorApiKey": []
@@ -1180,7 +1317,7 @@
     "/customers/state": {
       "post": {
         "operationId": "externalGetCustomerState",
-        "tags": ["購入者"],
+        "tags": ["customer"],
         "security": [
           {
             "CreatorApiKey": []
@@ -1273,7 +1410,7 @@
     "/checkout/sessions": {
       "post": {
         "operationId": "externalCreateCheckoutSession",
-        "tags": ["購入画面"],
+        "tags": ["checkout"],
         "security": [
           {
             "CreatorApiKey": []
@@ -1363,7 +1500,7 @@
             }
           },
           "422": {
-            "description": "sandbox_recipient_not_allowed。サンドボックスで、販売者本人のログイン用メールアドレス以外を指定した。",
+            "description": "sandbox_recipient_not_allowed。サンドボックスで、販売者本人のサインイン用メールアドレス以外を指定した。",
             "content": {
               "application/json": {
                 "schema": {
@@ -1406,7 +1543,8 @@
     "/account": {
       "get": {
         "operationId": "externalGetAccount",
-        "tags": ["管理"],
+        "tags": ["account"],
+        "summary": "接続中のアカウントと販売できる状態を取得する",
         "security": [
           {
             "CreatorApiKey": []
@@ -1517,7 +1655,8 @@
     "/products": {
       "get": {
         "operationId": "externalListProducts",
-        "tags": ["商品"],
+        "tags": ["products"],
+        "summary": "商品の一覧を取得する",
         "security": [
           {
             "CreatorApiKey": []
@@ -1649,13 +1788,14 @@
       },
       "post": {
         "operationId": "externalCreateProduct",
-        "tags": ["商品"],
+        "tags": ["products"],
+        "summary": "商品を作る",
         "security": [
           {
             "CreatorApiKey": []
           }
         ],
-        "description": "必要なスコープ: products:write。",
+        "description": "必要なスコープ: products:write。サブスクを提供していない環境で `recurring_interval` を指定すると 400 `subscription_unavailable`。",
         "parameters": [
           {
             "schema": {
@@ -1785,7 +1925,8 @@
     "/products/{product_id}": {
       "get": {
         "operationId": "externalGetProduct",
-        "tags": ["商品"],
+        "tags": ["products"],
+        "summary": "商品を1件取得する",
         "security": [
           {
             "CreatorApiKey": []
@@ -1907,7 +2048,8 @@
       },
       "patch": {
         "operationId": "externalUpdateProduct",
-        "tags": ["商品"],
+        "tags": ["products"],
+        "summary": "商品を更新する",
         "security": [
           {
             "CreatorApiKey": []
@@ -2041,7 +2183,8 @@
     "/products/{product_id}/image": {
       "put": {
         "operationId": "externalPutProductImage",
-        "tags": ["商品"],
+        "tags": ["products"],
+        "summary": "商品の画像を設定する",
         "security": [
           {
             "CreatorApiKey": []
@@ -2193,7 +2336,8 @@
       },
       "delete": {
         "operationId": "externalDeleteProductImage",
-        "tags": ["商品"],
+        "tags": ["products"],
+        "summary": "商品の画像を削除する",
         "security": [
           {
             "CreatorApiKey": []
@@ -2317,7 +2461,8 @@
     "/products/{product_id}/checkout-link": {
       "get": {
         "operationId": "externalGetCheckoutLink",
-        "tags": ["リンク"],
+        "tags": ["checkout-links"],
+        "summary": "商品の購入リンクを取得する",
         "security": [
           {
             "CreatorApiKey": []
@@ -2439,7 +2584,8 @@
       },
       "put": {
         "operationId": "externalEnsureCheckoutLink",
-        "tags": ["リンク"],
+        "tags": ["checkout-links"],
+        "summary": "商品の購入リンクを取得し、無ければ発行する",
         "security": [
           {
             "CreatorApiKey": []
@@ -2573,13 +2719,14 @@
     "/products/{product_id}/test-purchase": {
       "post": {
         "operationId": "externalStartTestPurchase",
-        "tags": ["テスト購入"],
+        "tags": ["test-purchases"],
+        "summary": "テスト購入を行う（サンドボックスのみ）",
         "security": [
           {
             "CreatorApiKey": []
           }
         ],
-        "description": "サンドボックス専用（それ以外は404）。必要なスコープ: products:write。本文なし。購入者はキーの所有者本人（ログイン用メールアドレス）で、リクエストでは指定できない。購入権が無ければテストカードで決済を確定して202（pending）。注文・購入権は本番と同じWebhookでできるため、購入権ができるまで同じ要求を打ち直す。処理中の決済があれば新たに決済しない。購入権が既にあれば決済せず200（completed）と、OTPなしで発行するワンタイムコード（handoff_code。K-1。有効60秒・1回きり）を返す。コードはログ・出力に出さない。",
+        "description": "サンドボックス専用（それ以外は404）。必要なスコープ: products:write。本文なし。購入者はキーの所有者本人（サインイン用メールアドレス）で、リクエストでは指定できない。購入権が無ければテストカードで決済を確定して202（pending）。注文・購入権は本番と同じWebhookでできるため、購入権ができるまで同じ要求を打ち直す。処理中の決済があれば新たに決済しない。購入権が既にあれば決済せず200（completed）と、OTPなしで発行するワンタイムコード（handoff_code。有効60秒・1回きり）を返す。コードはログ・出力に出さない。",
         "parameters": [
           {
             "schema": {
@@ -2654,7 +2801,7 @@
             }
           },
           "409": {
-            "description": "creator_not_ready（売上の受け取り先が未登録・販売者の情報が未承認など。blockers は GET /account の sales.blockers と同じ）/ product_archived / checkout_link_disabled。",
+            "description": "creator_not_ready（売上の受け取り先が未登録・販売者の情報が未承認など。blockers は GET /account の sales.blockers と同じ）/ product_archived / checkout_link_disabled / subscription_not_supported（サブスクの商品はテスト購入できない）。",
             "content": {
               "application/json": {
                 "schema": {
@@ -2724,7 +2871,8 @@
     "/products/{product_id}/test-purchase/refund": {
       "post": {
         "operationId": "externalRefundTestPurchase",
-        "tags": ["テスト購入"],
+        "tags": ["test-purchases"],
+        "summary": "テスト購入を返金する（サンドボックスのみ）",
         "security": [
           {
             "CreatorApiKey": []
@@ -2795,7 +2943,7 @@
             }
           },
           "409": {
-            "description": "creator_not_ready（売上の受け取り先が未登録・販売者の情報が未承認など。blockers は GET /account の sales.blockers と同じ）/ product_archived / checkout_link_disabled。",
+            "description": "creator_not_ready（売上の受け取り先が未登録・販売者の情報が未承認など。blockers は GET /account の sales.blockers と同じ）/ product_archived / checkout_link_disabled / subscription_not_supported（サブスクの商品はテスト購入できない）。",
             "content": {
               "application/json": {
                 "schema": {
